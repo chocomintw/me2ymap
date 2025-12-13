@@ -2,17 +2,12 @@
 using System.Resources;
 using System.Runtime.InteropServices;
 
-// General Information about an assembly is controlled through the following
-// set of attributes. Change these attribute values to modify the information
-// associated with an assembly.
-[assembly: AssemblyTitle("Map Editor to YMap Converter")]
-[assembly: AssemblyDescription("Edit and export ymap files, and convert map editor files to ymap.")]
-[assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("Soloman Northrop Development")]
+[assembly: AssemblyTitle("YMapExporter")]
+[assembly: AssemblyDescription("Convert Menyoo Map Editor .xml files to .ymap.xml files")]
+[assembly: AssemblyCompany("")]
 [assembly: AssemblyProduct("YMapExporter")]
-[assembly: AssemblyCopyright("Soloman Northrop ©  2017")]
-[assembly: AssemblyTrademark("N/A")]
-[assembly: AssemblyCulture("")]
+[assembly: AssemblyCopyright("Copyright © 2024")]
+[assembly: AssemblyTrademark("")]
 
 // Setting ComVisible to false makes the types in this assembly not visible
 // to COM components.  If you need to access a type in this assembly from
