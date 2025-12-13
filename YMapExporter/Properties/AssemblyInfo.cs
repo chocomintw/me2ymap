@@ -1,5 +1,6 @@
 ﻿using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 [assembly: AssemblyTitle("YMapExporter")]
 [assembly: AssemblyDescription("Convert Menyoo Map Editor .xml files to .ymap.xml files")]
@@ -19,3 +20,6 @@ using System.Runtime.InteropServices;
 // Version information
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
+
+// windows-only app
+[assembly: SupportedOSPlatform("windows7.0")]
