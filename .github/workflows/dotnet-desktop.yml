@@ -135,7 +135,7 @@ jobs:
           ### Installation
           1. Download `me2ymap-*.zip`
           2. Extract to any folder
-          3. Run `ME2YM.exe`
+          3. Run `me2ymap.exe`
           
           ### Features
           - Convert Map Editor XML files to YMap format
