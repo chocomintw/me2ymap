@@ -1,4 +1,4 @@
-name: Build ME2YM (Minimal Size)
+name: Build ME2YM
 
 on:
   push:
