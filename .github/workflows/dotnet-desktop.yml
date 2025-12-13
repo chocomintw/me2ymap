@@ -3,19 +3,22 @@ name: Build ME2YM (YMapExporter)
 on:
   push:
     branches: [ main, master ]
-    tags: [ 'v*' ]  # Trigger on version tags
+    tags: [ 'v*', 'version-*' ]  # Trigger on version tags
   pull_request:
     branches: [ main, master ]
-  workflow_dispatch:  # Allow manual triggering
+  workflow_dispatch:
 
 env:
-  DOTNET_VERSION: '10.0.x'  # Match your .NET 10 target
+  DOTNET_VERSION: '10.0.x'
   CONFIGURATION: 'Release'
   PROJECT_PATH: 'YMapExporter/YMapExporter.csproj'
 
+permissions:
+  contents: write  # This is REQUIRED for creating releases!
+
 jobs:
   build-windows:
-    name: Build Windows x64 (Framework-dependent)
+    name: Build Windows x64
     runs-on: windows-latest
     
     steps:
@@ -23,107 +26,84 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+        fetch-tags: true  # IMPORTANT: Fetch tags!
+
+    - name: Get version from tag
+      id: get_version
+      run: |
+        if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+          TAG_NAME=${GITHUB_REF#refs/tags/}
+          echo "TAG_NAME=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "VERSION=${TAG_NAME#v}" >> $GITHUB_OUTPUT  # Remove 'v' prefix
+        else
+          echo "TAG_NAME=" >> $GITHUB_OUTPUT
+          echo "VERSION=dev-${{ github.run_number }}" >> $GITHUB_OUTPUT
+        fi
 
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: ${{ env.DOTNET_VERSION }}
 
-    - name: Install Windows SDK
-      uses: microsoft/setup-msbuild@v2
-      
     - name: Restore dependencies
       run: dotnet restore ${{ env.PROJECT_PATH }}
       
     - name: Build solution
-      run: dotnet build ${{ env.PROJECT_PATH }} --configuration ${{ env.CONFIGURATION }} --no-restore --verbosity minimal
+      run: dotnet build ${{ env.PROJECT_PATH }} --configuration ${{ env.CONFIGURATION }} --no-restore
       
-    - name: Publish framework-dependent executable
+    - name: Publish framework-dependent
       run: |
         dotnet publish ${{ env.PROJECT_PATH }} `
           --configuration ${{ env.CONFIGURATION }} `
           --output ./publish/win-x64 `
-          --self-contained false `  # Framework-dependent (smaller!)
+          --self-contained false `
           --runtime win-x64 `
           -p:PublishReadyToRun=false `
-          -p:PublishSingleFile=false `  # Regular DLLs
+          -p:PublishSingleFile=false `
           -p:DebugType=None `
-          -p:DebugSymbols=false `
-          -p:UseAppHost=true `
-          -p:PublishTrimmed=false `
-          -p:EnableCompressionInSingleFile=false
-
-    - name: Clean up unnecessary files
-      run: |
-        # Remove debug files
-        Remove-Item -Path "./publish/win-x64/*.pdb" -ErrorAction SilentlyContinue
-        
-        # Remove XML documentation files
-        Remove-Item -Path "./publish/win-x64/*.xml" -ErrorAction SilentlyContinue
-        
-        # Optional: Remove specific runtime files if not needed
-        # Remove-Item -Path "./publish/win-x64/*.deps.json" -ErrorAction SilentlyContinue
-        
-        # Show final directory size
-        $size = (Get-ChildItem "./publish/win-x64" -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB
-        Write-Host "Final output size: $([math]::Round($size, 2)) MB"
+          -p:DebugSymbols=false
 
     - name: Create ZIP archive
       run: |
-        # Extract version from csproj or use default
-        $content = Get-Content ${{ env.PROJECT_PATH }} -Raw
-        if ($content -match '<Version>([^<]+)</Version>') {
-          $version = $matches[1]
-        } elseif ($content -match '<AssemblyVersion>([^<]+)</AssemblyVersion>') {
-          $version = $matches[1]
-        } else {
-          $version = "1.0.0"
-        }
-        # Clean version for filename
-        $cleanVersion = $version -replace '[^0-9.]', ''
-        if ([string]::IsNullOrEmpty($cleanVersion)) { $cleanVersion = "1.0.0" }
+        $version = "${{ steps.get_version.outputs.VERSION }}"
+        if ([string]::IsNullOrEmpty($version)) { $version = "dev-${{ github.run_number }}" }
         
-        $archiveName = "ME2YM-v$cleanVersion-framework-dependent-win-x64.zip"
-        Compress-Archive -Path "./publish/win-x64/*" -DestinationPath "./$archiveName" -CompressionLevel Optimal -Force
-        
-        # Calculate zip size
-        $zipSize = (Get-Item "./$archiveName").Length / 1MB
-        Write-Host "ZIP archive size: $([math]::Round($zipSize, 2)) MB"
+        $archiveName = "ME2YM-$version-win-x64.zip"
+        Compress-Archive -Path "./publish/win-x64/*" -DestinationPath "./$archiveName" -Force
         
         echo "ARCHIVE_NAME=$archiveName" >> $env:GITHUB_ENV
-        echo "VERSION=$cleanVersion" >> $env:GITHUB_ENV
+        echo "VERSION=$version" >> $env:GITHUB_ENV
 
     - name: Upload build artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: ME2YM-windows-x64-framework-${{ github.run_number }}
+        name: ME2YM-windows-x64-${{ github.run_number }}
         path: |
           ./publish/win-x64/
-          ./ME2YM-v*.zip
+          ./ME2YM-*.zip
         retention-days: 30
 
-    - name: Create GitHub Release
-      if: startsWith(github.ref, 'refs/tags/v')
-      uses: softprops/action-gh-release@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Create Release
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: ncipollo/release-action@v1
       with:
-        files: ./ME2YM-v*.zip
-        generate_release_notes: true
+        name: "ME2YM ${{ steps.get_version.outputs.VERSION }}"
+        tag: "${{ steps.get_version.outputs.TAG_NAME }}"
+        artifacts: "./ME2YM-*.zip"
+        token: ${{ secrets.GITHUB_TOKEN }}
         draft: false
         prerelease: false
+        generateReleaseNotes: true
         body: |
-          ## Framework-dependent build
+          ## ME2YM v${{ steps.get_version.outputs.VERSION }}
           
-          **Requirements:**
+          **Framework-dependent build** - Requires .NET 10.0 Desktop Runtime
+          
+          ### Requirements
           - Windows 10/11
-          - .NET 10.0 Desktop Runtime installed
-          
-          **Download .NET Runtime if needed:**
           - [.NET 10.0 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
           
-          **Note:** This is a framework-dependent build, which means you need the .NET runtime installed separately.
-          
-          **Installation:**
-          1. Extract the ZIP file
-          2. Run `ME2YM.exe`
+          ### Installation
+          1. Download the ZIP file
+          2. Extract to any folder
+          3. Run `ME2YM.exe`
