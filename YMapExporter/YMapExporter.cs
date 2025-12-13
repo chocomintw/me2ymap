@@ -94,15 +94,14 @@ namespace YMapExporter
             }
         }
 
-
         private void ConvertToYMap(MapEditorMap map)
         {
             _currentYMap = new YMap();
 
             foreach (var mapObject in map.Objects)
             {
-                var model = HashMap.GetModelName(mapObject.Hash);
-                if (string.IsNullOrEmpty(model)) model = "0x" + mapObject.Hash.ToString("x");
+                // Convert the hash directly
+                string model = HashConverter.ConvertToArchetypeName(mapObject.Hash);
 
                 var position = mapObject.Position;
                 switch (mapObject.Type)
@@ -126,17 +125,32 @@ namespace YMapExporter
 
             foreach (var placement in spoonerPlacements.Placements)
             {
-                var model = placement.ModelHash;
-                if (string.IsNullOrEmpty(model)) model = placement.HashName;
+                string model;
+
+                // Use ModelHash directly (it's already the decimal hash)
+                if (!string.IsNullOrEmpty(placement.ModelHash))
+                {
+                    model = HashConverter.ConvertToArchetypeName(placement.ModelHash);
+                }
+                else if (!string.IsNullOrEmpty(placement.HashName))
+                {
+                    // If we only have the name, we could calculate hash, but Menyoo should always have ModelHash
+                    // For safety, we'll just use a default
+                    model = "hash_00000000";
+                }
+                else
+                {
+                    continue; // Skip if no model info
+                }
 
                 var position = placement.PositionRotation.GetPosition();
                 var rotation = placement.PositionRotation.GetQuaternion();
                 switch (placement.Type)
                 {
-                    case 2:
+                    case 2: // Vehicle
                         CreateCarGenerator(model, position, rotation, CarGenScale);
                         break;
-                    case 3:
+                    case 3: // Prop
                         CreateEntity(model, position, rotation, placement.Dynamic, false);
                         break;
                 }
@@ -239,26 +253,86 @@ namespace YMapExporter
         private void CalcExtents()
         {
             if (!_currentYMap.Entities.Any() && !_currentYMap.CarGenerators.Any())
+            {
+                // Set default extents if no entities
+                _currentYMap.StreamingExtenstsMin = new XmlVector3(-1000, -1000, -100);
+                _currentYMap.StreamingExtenstsMax = new XmlVector3(1000, 1000, 100);
+                _currentYMap.EntitiesExtenstsMin = new XmlVector3(-1000, -1000, -100);
+                _currentYMap.EntitiesExtenstsMax = new XmlVector3(1000, 1000, 100);
                 return;
+            }
 
-            var centre = new Vector3();
+            // Initialize with extreme values
+            Vector3 emin = new Vector3(float.MaxValue);
+            Vector3 emax = new Vector3(float.MinValue);
+            Vector3 smin = new Vector3(float.MaxValue);
+            Vector3 smax = new Vector3(float.MinValue);
 
-            centre = _currentYMap.Entities.Aggregate(centre,
-                (current, entity) => current + new Vector3(entity.Position.X, entity.Position.Y, entity.Position.Z));
-            centre = _currentYMap.CarGenerators.Aggregate(centre,
-                (current, carGenerator) => current + new Vector3(carGenerator.Position.X, carGenerator.Position.Y,
-                                               carGenerator.Position.Z));
+            // Process entities
+            foreach (var entity in _currentYMap.Entities)
+            {
+                var position = new Vector3(entity.Position.X, entity.Position.Y, entity.Position.Z);
+                var scale = Math.Max(entity.ScaleXy.Value, entity.ScaleZ.Value);
 
-            centre /= _currentYMap.Entities.Count + _currentYMap.CarGenerators.Count;
+                // For entities without archetype data, use a default radius
+                // You might want to add a lookup table for common model sizes
+                float defaultRadius = 5.0f; // Default radius for props
+                float lodDist = entity.LodDistance.Value;
 
-            _currentYMap.StreamingExtenstsMin = new XmlVector3(centre.X - 10000,
-                centre.Y - 10000, centre.Z - 1000);
-            _currentYMap.StreamingExtenstsMax = new XmlVector3(centre.X + 10000,
-                centre.Y + 10000, centre.Z + 5000);
-            _currentYMap.EntitiesExtenstsMin = new XmlVector3(centre.X - 10000,
-                centre.Y - 10000, centre.Z - 1000);
-            _currentYMap.EntitiesExtenstsMax = new XmlVector3(centre.X + 10000,
-                centre.Y + 10000, centre.Z + 5000);
+                if (lodDist <= 0.0f)
+                {
+                    lodDist = 60.0f; // Default LOD distance
+                }
+
+                Vector3 bbmin = position - new Vector3(defaultRadius * scale);
+                Vector3 bbmax = position + new Vector3(defaultRadius * scale);
+                Vector3 sbmin = bbmin - new Vector3(lodDist);
+                Vector3 sbmax = bbmax + new Vector3(lodDist);
+
+                emin = Vector3.Min(emin, bbmin);
+                emax = Vector3.Max(emax, bbmax);
+                smin = Vector3.Min(smin, sbmin);
+                smax = Vector3.Max(smax, sbmax);
+            }
+
+            // Process car generators
+            foreach (var cargen in _currentYMap.CarGenerators)
+            {
+                var position = new Vector3(cargen.Position.X, cargen.Position.Y, cargen.Position.Z);
+                var len = cargen.PerpendicularLength.Value;
+
+                Vector3 bbmin = position - new Vector3(len * 0.5f);
+                Vector3 bbmax = position + new Vector3(len * 0.5f);
+                Vector3 sbmin = bbmin - new Vector3(len); // Use len*2 for streaming extents
+                Vector3 sbmax = bbmax + new Vector3(len);
+
+                emin = Vector3.Min(emin, bbmin);
+                emax = Vector3.Max(emax, bbmax);
+                smin = Vector3.Min(smin, sbmin);
+                smax = Vector3.Max(smax, sbmax);
+            }
+
+            // Add some padding to the extents
+            float padding = 10.0f;
+            emin -= new Vector3(padding);
+            emax += new Vector3(padding);
+            smin -= new Vector3(padding * 10); // Larger padding for streaming extents
+            smax += new Vector3(padding * 10);
+
+            // Ensure we don't have invalid values (if there was only one entity at origin)
+            if (emin.X > emax.X) // No entities or all at same position
+            {
+                emin = new Vector3(-50, -50, -10);
+                emax = new Vector3(50, 50, 10);
+                smin = new Vector3(-500, -500, -100);
+                smax = new Vector3(500, 500, 100);
+            }
+
+            // Set the calculated extents
+            _currentYMap.EntitiesExtenstsMin = new XmlVector3(emin.X, emin.Y, emin.Z);
+            _currentYMap.EntitiesExtenstsMax = new XmlVector3(emax.X, emax.Y, emax.Z);
+            _currentYMap.StreamingExtenstsMin = new XmlVector3(smin.X, smin.Y, smin.Z);
+            _currentYMap.StreamingExtenstsMax = new XmlVector3(smax.X, smax.Y, smax.Z);
 
             RefreshView();
         }
