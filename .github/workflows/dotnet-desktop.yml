@@ -3,7 +3,7 @@ name: Build ME2YM (YMapExporter)
 on:
   push:
     branches: [ main, master ]
-    tags: [ 'v*', 'version-*' ]  # Trigger on version tags
+    tags: [ 'v*', 'version-*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -14,7 +14,7 @@ env:
   PROJECT_PATH: 'YMapExporter/YMapExporter.csproj'
 
 permissions:
-  contents: write  # This is REQUIRED for creating releases!
+  contents: write
 
 jobs:
   build-windows:
@@ -26,19 +26,29 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
-        fetch-tags: true  # IMPORTANT: Fetch tags!
+        fetch-tags: true
 
-    - name: Get version from tag
+    - name: Get version from tag (PowerShell)
       id: get_version
+      shell: pwsh
       run: |
-        if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-          TAG_NAME=${GITHUB_REF#refs/tags/}
-          echo "TAG_NAME=$TAG_NAME" >> $GITHUB_OUTPUT
-          echo "VERSION=${TAG_NAME#v}" >> $GITHUB_OUTPUT  # Remove 'v' prefix
-        else
-          echo "TAG_NAME=" >> $GITHUB_OUTPUT
-          echo "VERSION=dev-${{ github.run_number }}" >> $GITHUB_OUTPUT
-        fi
+        $ref = "${{ github.ref }}"
+        if ($ref.StartsWith("refs/tags/")) {
+          $tagName = $ref.Substring(10)  # Remove "refs/tags/"
+          $version = $tagName
+          if ($version.StartsWith("v")) {
+            $version = $version.Substring(1)  # Remove "v" prefix
+          }
+          Write-Host "Tag detected: $tagName"
+          Write-Host "Version: $version"
+          echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+        } else {
+          Write-Host "No tag detected, using dev build"
+          $version = "dev-${{ github.run_number }}"
+          echo "tag_name=" >> $env:GITHUB_OUTPUT
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+        }
 
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
@@ -64,15 +74,16 @@ jobs:
           -p:DebugSymbols=false
 
     - name: Create ZIP archive
+      shell: pwsh
       run: |
-        $version = "${{ steps.get_version.outputs.VERSION }}"
+        $version = "${{ steps.get_version.outputs.version }}"
         if ([string]::IsNullOrEmpty($version)) { $version = "dev-${{ github.run_number }}" }
         
         $archiveName = "ME2YM-$version-win-x64.zip"
         Compress-Archive -Path "./publish/win-x64/*" -DestinationPath "./$archiveName" -Force
         
+        Write-Host "Created archive: $archiveName"
         echo "ARCHIVE_NAME=$archiveName" >> $env:GITHUB_ENV
-        echo "VERSION=$version" >> $env:GITHUB_ENV
 
     - name: Upload build artifacts
       uses: actions/upload-artifact@v4
@@ -85,19 +96,17 @@ jobs:
 
     - name: Create Release
       if: startsWith(github.ref, 'refs/tags/')
-      uses: ncipollo/release-action@v1
+      uses: softprops/action-gh-release@v1
       with:
-        name: "ME2YM ${{ steps.get_version.outputs.VERSION }}"
-        tag: "${{ steps.get_version.outputs.TAG_NAME }}"
-        artifacts: "./ME2YM-*.zip"
+        tag_name: ${{ steps.get_version.outputs.tag_name }}
+        name: "ME2YM ${{ steps.get_version.outputs.version }}"
+        files: ./ME2YM-*.zip
         token: ${{ secrets.GITHUB_TOKEN }}
         draft: false
         prerelease: false
         generateReleaseNotes: true
         body: |
-          ## ME2YM v${{ steps.get_version.outputs.VERSION }}
-          
-          **Framework-dependent build** - Requires .NET 10.0 Desktop Runtime
+          ## ME2YM v${{ steps.get_version.outputs.version }}
           
           ### Requirements
           - Windows 10/11
@@ -107,3 +116,6 @@ jobs:
           1. Download the ZIP file
           2. Extract to any folder
           3. Run `ME2YM.exe`
+          
+          ### Changes
+          Auto-generated release notes will appear here.
