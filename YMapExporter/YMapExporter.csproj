@@ -14,6 +14,9 @@
 		<Version>1.0.0</Version>
 		<AssemblyVersion>1.0.0.0</AssemblyVersion>
 		<FileVersion>1.0.0.0</FileVersion>
+		
+		<!-- Add RuntimeIdentifier -->
+		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
 
 		<!-- Size optimization settings -->
 		<DebugType>none</DebugType>
