@@ -4,9 +4,9 @@ using System.Runtime.Versioning;
 
 [assembly: AssemblyTitle("YMapExporter")]
 [assembly: AssemblyDescription("Convert Menyoo Map Editor .xml files to .ymap.xml files")]
-[assembly: AssemblyCompany("")]
+[assembly: AssemblyCompany("chocomint")]
 [assembly: AssemblyProduct("YMapExporter")]
-[assembly: AssemblyCopyright("Copyright © 2024")]
+[assembly: AssemblyCopyright("Copyright © 2025")]
 [assembly: AssemblyTrademark("")]
 
 // Setting ComVisible to false makes the types in this assembly not visible 
