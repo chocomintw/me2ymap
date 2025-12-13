@@ -1,5 +1,5 @@
 ﻿using System;
-using SlimDX;
+using System.Numerics;
 
 namespace YMapExporter
 {
@@ -22,9 +22,12 @@ namespace YMapExporter
             var ayyy = a.Y * ayy;
             var ayzz = a.Y * azz;
             var azzz = a.Z * azz;
-            return new Vector3(b.X * (1.0f - ayyy - azzz) + b.Y * (axyy - awzz) + b.Z * (axzz + awyy),
+
+            return new Vector3(
+                b.X * (1.0f - ayyy - azzz) + b.Y * (axyy - awzz) + b.Z * (axzz + awyy),
                 b.X * (axyy + awzz) + b.Y * (1.0f - axxx - azzz) + b.Z * (ayzz - awxx),
-                b.X * (axzz - awyy) + b.Y * (ayzz + awxx) + b.Z * (1.0f - axxx - ayyy));
+                b.X * (axzz - awyy) + b.Y * (ayzz + awxx) + b.Z * (1.0f - axxx - ayyy)
+            );
         }
 
         //public static Quaternion ToQuaternion(this Vector3 vect)
@@ -35,9 +38,9 @@ namespace YMapExporter
         //        Y = vect.Y.Denormalize() - 180f,
         //        Z = vect.Z.Denormalize() - 180f
         //    };
-
+        //
         //    vect = vect.TransformVector(ToRadians);
-
+        //
         //    var rollOver2 = vect.Z * 0.5f;
         //    var sinRollOver2 = (float) Math.Sin(rollOver2);
         //    var cosRollOver2 = (float) Math.Cos(rollOver2);
@@ -56,17 +59,17 @@ namespace YMapExporter
         //    };
         //    return result;
         //}
-
+        //
         //public static float Denormalize(this float h)
         //{
         //    return h < 0f ? h + 360f : h;
         //}
-
+        //
         //public static Vector3 Denormalize(this Vector3 v)
         //{
         //    return new Vector3(v.X.Denormalize(), v.Y.Denormalize(), v.Z.Denormalize());
         //}
-
+        //
         //public static Vector3 TransformVector(this Vector3 i, Func<float, float> method)
         //{
         //    return new Vector3
@@ -76,16 +79,17 @@ namespace YMapExporter
         //        Z = method(i.Z)
         //    };
         //}
-
+        //
         //public static float ToRadians(this float val)
         //{
         //    return (float) (Math.PI / 180) * val;
         //}
-        
-        public static Quaternion Euler (this Vector3 euler)
+
+        // Alternative using built-in method
+        public static Quaternion Euler(this Vector3 euler)
         {
             var eulerRad = euler * (float)(Math.PI / 180.0);
-            return RotationYawPitchRoll(eulerRad.X, eulerRad.Y, eulerRad.Z);
+            return Quaternion.CreateFromYawPitchRoll(eulerRad.Y, eulerRad.X, eulerRad.Z);
         }
 
         public static Quaternion RotationYawPitchRoll(float yaw, float pitch, float roll)
@@ -102,12 +106,12 @@ namespace YMapExporter
             var sinYaw = (float)(Math.Sin(halfYaw));
             var cosYaw = (float)(Math.Cos(halfYaw));
 
-            result.X = (cosYaw* sinPitch * cosRoll) + (sinYaw* cosPitch * sinRoll);
-            result.Y = (sinYaw* cosPitch * cosRoll) - (cosYaw* sinPitch * sinRoll);
-            result.Z = (cosYaw* cosPitch * sinRoll) - (sinYaw* sinPitch * cosRoll);
-            result.W = (cosYaw* cosPitch * cosRoll) + (sinYaw* sinPitch * sinRoll);
+            result.X = (cosYaw * sinPitch * cosRoll) + (sinYaw * cosPitch * sinRoll);
+            result.Y = (sinYaw * cosPitch * cosRoll) - (cosYaw * sinPitch * sinRoll);
+            result.Z = (cosYaw * cosPitch * sinRoll) - (sinYaw * sinPitch * cosRoll);
+            result.W = (cosYaw * cosPitch * cosRoll) + (sinYaw * sinPitch * sinRoll);
 
             return result;
         }
-}
+    }
 }

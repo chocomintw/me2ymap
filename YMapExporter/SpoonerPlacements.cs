@@ -1,6 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Xml.Serialization;
-using SlimDX;
+using System.Numerics;
 
 namespace YMapExporter
 {
@@ -111,7 +111,7 @@ namespace YMapExporter
         public Quaternion GetQuaternion()
         {
             var v = new Vector3(Roll, Pitch, Yaw);
-            v = Vector3.Negate(v);
+            v = -v; // Use unary negation operator instead of Vector3.Negate(v)
             var eul = v.Euler();
 
             return eul;

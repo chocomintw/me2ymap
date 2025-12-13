@@ -1,0 +1,91 @@
+name: Build ME2YM (YMapExporter)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]  # Trigger on version tags
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:  # Allow manual triggering
+
+env:
+  DOTNET_VERSION: '10.0.x'  # Match your .NET 10 target
+  CONFIGURATION: 'Release'
+  PROJECT_PATH: 'YMapExporter/YMapExporter.csproj'
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: ${{ env.DOTNET_VERSION }}
+
+    - name: Install Windows SDK
+      uses: microsoft/setup-msbuild@v2
+      
+    - name: Restore dependencies
+      run: dotnet restore ${{ env.PROJECT_PATH }}
+      
+    - name: Build solution
+      run: dotnet build ${{ env.PROJECT_PATH }} --configuration ${{ env.CONFIGURATION }} --no-restore
+      
+    - name: Publish as single-file executable
+      run: |
+        dotnet publish ${{ env.PROJECT_PATH }} `
+          --configuration ${{ env.CONFIGURATION }} `
+          --output ./publish/win-x64 `
+          --self-contained true `
+          --runtime win-x64 `
+          -p:PublishReadyToRun=true `
+          -p:PublishSingleFile=true `
+          -p:IncludeNativeLibrariesForSelfExtract=true `
+          -p:DebugType=None `
+          -p:DebugSymbols=false `
+          -p:UseAppHost=true `
+          -p:IncludeAllContentForSelfExtract=true `
+          -p:PublishTrimmed=false  # Disable trimming for WinForms compatibility
+
+    - name: Create ZIP archive
+      run: |
+        # Extract version from csproj or use default
+        $content = Get-Content ${{ env.PROJECT_PATH }} -Raw
+        if ($content -match '<Version>([^<]+)</Version>') {
+          $version = $matches[1]
+        } else {
+          $version = "1.0.0"
+        }
+        # Clean version for filename
+        $cleanVersion = $version -replace '[^0-9.]', ''
+        $archiveName = "ME2YM-v$cleanVersion-win-x64.zip"
+        Compress-Archive -Path "./publish/win-x64/*" -DestinationPath "./$archiveName" -Force
+        echo "ARCHIVE_NAME=$archiveName" >> $env:GITHUB_ENV
+        echo "VERSION=$cleanVersion" >> $env:GITHUB_ENV
+
+    - name: Upload build artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: ME2YM-windows-x64-${{ github.run_number }}
+        path: |
+          ./publish/win-x64/
+          ./ME2YM-v*.zip
+        retention-days: 30
+
+    - name: Create GitHub Release
+      if: startsWith(github.ref, 'refs/tags/v')
+      uses: softprops/action-gh-release@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        files: ./ME2YM-v*.zip
+        generate_release_notes: true
+        draft: false
+        prerelease: false
