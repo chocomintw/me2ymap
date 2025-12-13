@@ -3,15 +3,18 @@ name: Build ME2YM (YMapExporter)
 on:
   push:
     branches: [ main, master ]
-    tags: [ 'v*' ]  # Trigger on version tags
+    tags: [ 'v*', 'version-*' ]
   pull_request:
     branches: [ main, master ]
-  workflow_dispatch:  # Allow manual triggering
+  workflow_dispatch:
 
 env:
-  DOTNET_VERSION: '10.0.x'  # Match your .NET 10 target
+  DOTNET_VERSION: '10.0.x'
   CONFIGURATION: 'Release'
   PROJECT_PATH: 'YMapExporter/YMapExporter.csproj'
+
+permissions:
+  contents: write
 
 jobs:
   build-windows:
@@ -23,52 +26,64 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+        fetch-tags: true
+
+    - name: Get version from tag (PowerShell)
+      id: get_version
+      shell: pwsh
+      run: |
+        $ref = "${{ github.ref }}"
+        if ($ref.StartsWith("refs/tags/")) {
+          $tagName = $ref.Substring(10)  # Remove "refs/tags/"
+          $version = $tagName
+          if ($version.StartsWith("v")) {
+            $version = $version.Substring(1)  # Remove "v" prefix
+          }
+          Write-Host "Tag detected: $tagName"
+          Write-Host "Version: $version"
+          echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+        } else {
+          Write-Host "No tag detected, using dev build"
+          $version = "dev-${{ github.run_number }}"
+          echo "tag_name=" >> $env:GITHUB_OUTPUT
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+        }
 
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: ${{ env.DOTNET_VERSION }}
 
-    - name: Install Windows SDK
-      uses: microsoft/setup-msbuild@v2
-      
     - name: Restore dependencies
       run: dotnet restore ${{ env.PROJECT_PATH }}
       
     - name: Build solution
       run: dotnet build ${{ env.PROJECT_PATH }} --configuration ${{ env.CONFIGURATION }} --no-restore
       
-    - name: Publish as single-file executable
+    - name: Publish framework-dependent
       run: |
         dotnet publish ${{ env.PROJECT_PATH }} `
           --configuration ${{ env.CONFIGURATION }} `
           --output ./publish/win-x64 `
-          --self-contained true `
+          --self-contained false `
           --runtime win-x64 `
-          -p:PublishReadyToRun=true `
-          -p:PublishSingleFile=true `
-          -p:IncludeNativeLibrariesForSelfExtract=true `
+          -p:PublishReadyToRun=false `
+          -p:PublishSingleFile=false `
           -p:DebugType=None `
-          -p:DebugSymbols=false `
-          -p:UseAppHost=true `
-          -p:IncludeAllContentForSelfExtract=true `
-          -p:PublishTrimmed=false  # Disable trimming for WinForms compatibility
+          -p:DebugSymbols=false
 
     - name: Create ZIP archive
+      shell: pwsh
       run: |
-        # Extract version from csproj or use default
-        $content = Get-Content ${{ env.PROJECT_PATH }} -Raw
-        if ($content -match '<Version>([^<]+)</Version>') {
-          $version = $matches[1]
-        } else {
-          $version = "1.0.0"
-        }
-        # Clean version for filename
-        $cleanVersion = $version -replace '[^0-9.]', ''
-        $archiveName = "ME2YM-v$cleanVersion-win-x64.zip"
+        $version = "${{ steps.get_version.outputs.version }}"
+        if ([string]::IsNullOrEmpty($version)) { $version = "dev-${{ github.run_number }}" }
+        
+        $archiveName = "ME2YM-$version-win-x64.zip"
         Compress-Archive -Path "./publish/win-x64/*" -DestinationPath "./$archiveName" -Force
+        
+        Write-Host "Created archive: $archiveName"
         echo "ARCHIVE_NAME=$archiveName" >> $env:GITHUB_ENV
-        echo "VERSION=$cleanVersion" >> $env:GITHUB_ENV
 
     - name: Upload build artifacts
       uses: actions/upload-artifact@v4
@@ -76,16 +91,31 @@ jobs:
         name: ME2YM-windows-x64-${{ github.run_number }}
         path: |
           ./publish/win-x64/
-          ./ME2YM-v*.zip
+          ./ME2YM-*.zip
         retention-days: 30
 
-    - name: Create GitHub Release
-      if: startsWith(github.ref, 'refs/tags/v')
+    - name: Create Release
+      if: startsWith(github.ref, 'refs/tags/')
       uses: softprops/action-gh-release@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
-        files: ./ME2YM-v*.zip
-        generate_release_notes: true
+        tag_name: ${{ steps.get_version.outputs.tag_name }}
+        name: "ME2YM ${{ steps.get_version.outputs.version }}"
+        files: ./ME2YM-*.zip
+        token: ${{ secrets.GITHUB_TOKEN }}
         draft: false
         prerelease: false
+        generateReleaseNotes: true
+        body: |
+          ## ME2YM v${{ steps.get_version.outputs.version }}
+          
+          ### Requirements
+          - Windows 10/11
+          - [.NET 10.0 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+          
+          ### Installation
+          1. Download the ZIP file
+          2. Extract to any folder
+          3. Run `ME2YM.exe`
+          
+          ### Changes
+          Auto-generated release notes will appear here.
