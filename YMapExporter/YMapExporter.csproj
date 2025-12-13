@@ -2,7 +2,7 @@
 	<PropertyGroup>
 		<TargetFramework>net10.0-windows</TargetFramework>
 		<OutputType>WinExe</OutputType>
-		<AssemblyName>ME2YM</AssemblyName>
+		<AssemblyName>me2ymap</AssemblyName>
 		<RootNamespace>YMapExporter</RootNamespace>
 		<UseWindowsForms>true</UseWindowsForms>
 		<Nullable>disable</Nullable>
