@@ -15,7 +15,7 @@ env:
 
 jobs:
   build-windows:
-    name: Build Windows x64
+    name: Build Windows x64 (Framework-dependent)
     runs-on: windows-latest
     
     steps:
@@ -36,23 +36,37 @@ jobs:
       run: dotnet restore ${{ env.PROJECT_PATH }}
       
     - name: Build solution
-      run: dotnet build ${{ env.PROJECT_PATH }} --configuration ${{ env.CONFIGURATION }} --no-restore
+      run: dotnet build ${{ env.PROJECT_PATH }} --configuration ${{ env.CONFIGURATION }} --no-restore --verbosity minimal
       
-    - name: Publish as single-file executable
+    - name: Publish framework-dependent executable
       run: |
         dotnet publish ${{ env.PROJECT_PATH }} `
           --configuration ${{ env.CONFIGURATION }} `
           --output ./publish/win-x64 `
-          --self-contained true `
+          --self-contained false `  # Framework-dependent (smaller!)
           --runtime win-x64 `
-          -p:PublishReadyToRun=true `
-          -p:PublishSingleFile=true `
-          -p:IncludeNativeLibrariesForSelfExtract=true `
+          -p:PublishReadyToRun=false `
+          -p:PublishSingleFile=false `  # Regular DLLs
           -p:DebugType=None `
           -p:DebugSymbols=false `
           -p:UseAppHost=true `
-          -p:IncludeAllContentForSelfExtract=true `
-          -p:PublishTrimmed=false  # Disable trimming for WinForms compatibility
+          -p:PublishTrimmed=false `
+          -p:EnableCompressionInSingleFile=false
+
+    - name: Clean up unnecessary files
+      run: |
+        # Remove debug files
+        Remove-Item -Path "./publish/win-x64/*.pdb" -ErrorAction SilentlyContinue
+        
+        # Remove XML documentation files
+        Remove-Item -Path "./publish/win-x64/*.xml" -ErrorAction SilentlyContinue
+        
+        # Optional: Remove specific runtime files if not needed
+        # Remove-Item -Path "./publish/win-x64/*.deps.json" -ErrorAction SilentlyContinue
+        
+        # Show final directory size
+        $size = (Get-ChildItem "./publish/win-x64" -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB
+        Write-Host "Final output size: $([math]::Round($size, 2)) MB"
 
     - name: Create ZIP archive
       run: |
@@ -60,20 +74,29 @@ jobs:
         $content = Get-Content ${{ env.PROJECT_PATH }} -Raw
         if ($content -match '<Version>([^<]+)</Version>') {
           $version = $matches[1]
+        } elseif ($content -match '<AssemblyVersion>([^<]+)</AssemblyVersion>') {
+          $version = $matches[1]
         } else {
           $version = "1.0.0"
         }
         # Clean version for filename
         $cleanVersion = $version -replace '[^0-9.]', ''
-        $archiveName = "ME2YM-v$cleanVersion-win-x64.zip"
-        Compress-Archive -Path "./publish/win-x64/*" -DestinationPath "./$archiveName" -Force
+        if ([string]::IsNullOrEmpty($cleanVersion)) { $cleanVersion = "1.0.0" }
+        
+        $archiveName = "ME2YM-v$cleanVersion-framework-dependent-win-x64.zip"
+        Compress-Archive -Path "./publish/win-x64/*" -DestinationPath "./$archiveName" -CompressionLevel Optimal -Force
+        
+        # Calculate zip size
+        $zipSize = (Get-Item "./$archiveName").Length / 1MB
+        Write-Host "ZIP archive size: $([math]::Round($zipSize, 2)) MB"
+        
         echo "ARCHIVE_NAME=$archiveName" >> $env:GITHUB_ENV
         echo "VERSION=$cleanVersion" >> $env:GITHUB_ENV
 
     - name: Upload build artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: ME2YM-windows-x64-${{ github.run_number }}
+        name: ME2YM-windows-x64-framework-${{ github.run_number }}
         path: |
           ./publish/win-x64/
           ./ME2YM-v*.zip
@@ -89,3 +112,18 @@ jobs:
         generate_release_notes: true
         draft: false
         prerelease: false
+        body: |
+          ## Framework-dependent build
+          
+          **Requirements:**
+          - Windows 10/11
+          - .NET 10.0 Desktop Runtime installed
+          
+          **Download .NET Runtime if needed:**
+          - [.NET 10.0 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+          
+          **Note:** This is a framework-dependent build, which means you need the .NET runtime installed separately.
+          
+          **Installation:**
+          1. Extract the ZIP file
+          2. Run `ME2YM.exe`
