@@ -1,4 +1,4 @@
-name: Build ME2YM (Minimal Size)
+name: Build me2ymap
 
 on:
   push:
@@ -17,8 +17,8 @@ permissions:
   contents: write
 
 jobs:
-  build-minimal:
-    name: Build Minimal Windows x64
+  build:
+    name: Build Windows x64
     runs-on: windows-latest
     
     steps:
@@ -28,18 +28,25 @@ jobs:
         fetch-depth: 0
         fetch-tags: true
 
-    - name: Get version from tag
+    - name: Get version
       id: get_version
       shell: pwsh
       run: |
-        if ("${{ github.ref }}" -match '^refs/tags/') {
+        if ("${{ github.ref }}" -match '^refs/tags/v') {
           $tagName = "${{ github.ref }}".Substring(10)
           $version = $tagName -replace '^v', ''
           echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
           echo "version=$version" >> $env:GITHUB_OUTPUT
         } else {
+          # Use version from csproj for non-tag builds
+          $content = Get-Content ${{ env.PROJECT_PATH }} -Raw
+          if ($content -match '<Version>([^<]+)</Version>') {
+            $version = $matches[1]
+          } else {
+            $version = "1.0.0"
+          }
           echo "tag_name=" >> $env:GITHUB_OUTPUT
-          echo "version=dev-${{ github.run_number }}" >> $env:GITHUB_OUTPUT
+          echo "version=$version-dev-${{ github.run_number }}" >> $env:GITHUB_OUTPUT
         }
 
     - name: Setup .NET
@@ -50,120 +57,88 @@ jobs:
     - name: Restore dependencies
       run: dotnet restore ${{ env.PROJECT_PATH }}
       
-    - name: Build with optimizations
-      shell: pwsh
+    - name: Build solution
+      run: dotnet build ${{ env.PROJECT_PATH }} --configuration ${{ env.CONFIGURATION }} --no-restore
+      
+    - name: Publish framework-dependent
       run: |
-        # Enable all size optimizations
-        dotnet build ${{ env.PROJECT_PATH }} `
-          --configuration ${{ env.CONFIGURATION }} `
-          --no-restore `
-          -p:DebugType=None `
-          -p:DebugSymbols=false `
-          -p:Optimize=true `
-          -p:EnableCompressionInSingleFile=false `
-          -p:Deterministic=true `
-          -p:ContinuousIntegrationBuild=true `
-          --verbosity minimal
-
-    - name: Publish minimal framework-dependent
-      shell: pwsh
-      run: |
-        # Minimal publish with all size optimizations
         dotnet publish ${{ env.PROJECT_PATH }} `
           --configuration ${{ env.CONFIGURATION }} `
-          --output ./publish/minimal `
+          --output ./publish `
           --self-contained false `
-          --runtime win-x64 `
           --no-build `
           -p:PublishReadyToRun=false `
-          -p:PublishSingleFile=false `
-          -p:DebugType=None `
-          -p:DebugSymbols=false `
-          -p:Optimize=true `
-          -p:EnableCompressionInSingleFile=false `
-          -p:Deterministic=true `
-          -p:ContinuousIntegrationBuild=true `
-          -p:ProduceReferenceAssembly=false `
-          -p:GeneratePackageOnBuild=false
+          -p:PublishSingleFile=false
 
-    - name: Clean up unnecessary files
+    - name: Clean up files
       shell: pwsh
       run: |
-        cd ./publish/minimal
-        
-        Write-Host "Files before cleanup:"
-        Get-ChildItem | Select-Object Name, Length | Format-Table
+        cd ./publish
         
         # Remove debug files
         Remove-Item -Path "*.pdb" -ErrorAction SilentlyContinue
-        
-        # Remove XML documentation files
         Remove-Item -Path "*.xml" -ErrorAction SilentlyContinue
         
-        # Remove unused runtime files
-        Remove-Item -Path "*.runtimeconfig.dev.json" -ErrorAction SilentlyContinue
+        # Show final files and size
+        Write-Host "Final files:"
+        Get-ChildItem | Select-Object Name, @{Name="SizeKB";Expression={[math]::Round($_.Length/1KB,2)}} | Sort-Object SizeKB -Descending | Format-Table
         
-        # Remove empty directories
-        Get-ChildItem -Directory | Where-Object { (Get-ChildItem -Path $_.FullName -Recurse -File).Count -eq 0 } | Remove-Item -Recurse -Force
-        
-        # Show file size reduction
-        $size = (Get-ChildItem -Recurse | Measure-Object -Property Length -Sum).Sum / 1KB
-        Write-Host "Total size: $([math]::Round($size, 2)) KB"
+        $sizeKB = (Get-ChildItem -Recurse | Measure-Object -Property Length -Sum).Sum / 1KB
+        $sizeMB = $sizeKB / 1024
+        Write-Host "Total size: $([math]::Round($sizeKB, 2)) KB ($([math]::Round($sizeMB, 2)) MB)"
 
-    - name: Create minimal ZIP archive
+    - name: Create ZIP archive
       shell: pwsh
       run: |
         $version = "${{ steps.get_version.outputs.version }}"
-        if ([string]::IsNullOrEmpty($version)) { $version = "dev-${{ github.run_number }}" }
         
-        $archiveName = "ME2YM-$version-minimal.zip"
-        Compress-Archive -Path "./publish/minimal/*" -DestinationPath "./$archiveName" -CompressionLevel Optimal -Force
+        # The executable will be ME2YM.exe (from AssemblyName in csproj)
+        # but we'll rename the ZIP to me2ymap for the release
+        $archiveName = "me2ymap-$version.zip"
+        Compress-Archive -Path "./publish/*" -DestinationPath "./$archiveName" -CompressionLevel Optimal -Force
         
-        $zipSize = (Get-Item "./$archiveName").Length / 1KB
-        Write-Host "ZIP archive size: $([math]::Round($zipSize, 2)) KB"
+        $zipSizeKB = (Get-Item "./$archiveName").Length / 1KB
+        $zipSizeMB = $zipSizeKB / 1024
+        Write-Host "Created: $archiveName ($([math]::Round($zipSizeKB, 2)) KB / $([math]::Round($zipSizeMB, 2)) MB)"
         
         echo "ARCHIVE_NAME=$archiveName" >> $env:GITHUB_ENV
 
-    - name: Upload minimal build artifact
+    - name: Upload build artifact
       uses: actions/upload-artifact@v4
       with:
-        name: ME2YM-minimal-${{ github.run_number }}
+        name: me2ymap-${{ github.run_number }}
         path: |
-          ./publish/minimal/
-          ./ME2YM-*-minimal.zip
+          ./publish/
+          ./me2ymap-*.zip
         retention-days: 30
 
     - name: Create Release
-      if: startsWith(github.ref, 'refs/tags/')
+      if: startsWith(github.ref, 'refs/tags/v')
       uses: softprops/action-gh-release@v1
       with:
         tag_name: ${{ steps.get_version.outputs.tag_name }}
-        name: "ME2YM ${{ steps.get_version.outputs.version }} (Minimal)"
-        files: ./ME2YM-*-minimal.zip
+        name: "me2ymap ${{ steps.get_version.outputs.version }}"
+        files: ./me2ymap-*.zip
         token: ${{ secrets.GITHUB_TOKEN }}
         draft: false
         prerelease: false
         generateReleaseNotes: true
         body: |
-          ## ME2YM v${{ steps.get_version.outputs.version }} - Minimal Build
+          ## me2ymap v${{ steps.get_version.outputs.version }}
           
-          ### Features
-          - Ultra-small download size (typically < 5MB)
-          - Framework-dependent (requires .NET 10.0 Runtime)
-          - No unnecessary files included
+          Map Editor and Menyoo Spooner to GTA V YMap converter.
           
           ### Requirements
           - Windows 10/11 x64
           - [.NET 10.0 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
           
           ### Installation
-          1. Download and extract the ZIP file
-          2. Run `ME2YM.exe`
+          1. Download `me2ymap-*.zip`
+          2. Extract to any folder
+          3. Run `ME2YM.exe`
           
-          ### File Structure
-          ```
-          ME2YM.exe          # Main executable
-          YMapExporter.dll   # Main library
-          Vortice.*.dll      # Required dependencies
-          System.*.dll       # .NET framework assemblies
-          ```
+          ### Features
+          - Convert Map Editor XML files to YMap format
+          - Convert Menyoo Spooner XML files to YMap format
+          - Calculate proper extents for YMap files
+          - Framework-dependent build (small file size)
