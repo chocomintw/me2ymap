@@ -5,7 +5,7 @@ using System.Text;
 using System.Windows.Forms;
 using System.Xml;
 using System.Xml.Serialization;
-using SlimDX;
+using System.Numerics;
 
 namespace YMapExporter
 {
@@ -152,7 +152,12 @@ namespace YMapExporter
             if (conjugateRotation)
             {
                 if (rotation.W < 0) rotation.W = -rotation.W;
-                else rotation.Conjugate();
+                else
+                {
+                    // System.Numerics.Quaternion doesn't have a Conjugate() method
+                    // Use the Conjugate property instead
+                    rotation = Quaternion.Conjugate(rotation);
+                }
             }
 
             var ent = new Entity
@@ -172,6 +177,7 @@ namespace YMapExporter
             Quaternion rotation, float scale)
         {
             var v = new Vector3(0, scale, 0);
+            // Use the Multiply extension method from QuaternionExtensions
             var direction = rotation.Multiply(v);
             var orientX = direction.X;
             var orientY = direction.Y;

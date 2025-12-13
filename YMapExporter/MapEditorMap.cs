@@ -1,6 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Xml.Serialization;
-using SlimDX;
+using System.Numerics;
 
 namespace YMapExporter
 {
