@@ -34,7 +34,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Vortice.DirectX" Version="3.8.1">
+		<PackageReference Include="Vortice.DirectX" Version="3.8.2">
 			<!-- Exclude development dependencies if possible -->
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
 			<PrivateAssets>all</PrivateAssets>
